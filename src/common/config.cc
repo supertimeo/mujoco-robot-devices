@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <sstream>
 
+#include "common/random.h"
+
 namespace robot_devices {
 
 std::string Config::Text(const char* key) const {
@@ -89,6 +91,14 @@ int FindActuator(const mjModel* m, int instance) {
     if (m->actuator_plugin[i] == instance) return i;
   }
   return -1;
+}
+
+uint64_t ElementSeed(const mjModel* m, mjtObj type, int id, uint64_t seed) {
+  uint64_t hash = Mix(seed);
+  const char* name = mj_id2name(m, type, id);
+  if (!name || !*name) return Mix(hash ^ static_cast<uint64_t>(id));
+  for (; *name; name++) hash = Mix(hash ^ static_cast<unsigned char>(*name));
+  return hash;
 }
 
 }  // namespace robot_devices

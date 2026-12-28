@@ -13,7 +13,7 @@ namespace {
 
 constexpr const char* kAttributes[] = {
     "channels", "vertical_fov", "horizontal_fov", "samples", "rate", "mode", "direction", "range_min", "range_max",
-    "range_dark", "noise_abs", "noise_rel", "resolution", "dropout", "output", "geom_groups", "seed"};
+    "range_dark", "noise_abs", "noise_rel", "bias_abs", "bias_rel", "resolution", "dropout", "output", "geom_groups", "seed"};
 
 class Lidar {
  public:
@@ -25,7 +25,7 @@ class Lidar {
     double rate;
     bool rolling, clockwise, intensity;
     double range_min, range_max, range_dark;
-    double noise_abs, noise_rel, resolution, dropout;
+    double noise_abs, noise_rel, bias_abs, bias_rel, resolution, dropout;
     mjtByte groups[mjNGROUP];
     uint64_t seed;
 
@@ -46,6 +46,8 @@ class Lidar {
       p.range_dark = c.Number("range_dark", 0, 0, 1e5);
       p.noise_abs = c.Number("noise_abs", 0, 0, 100);
       p.noise_rel = c.Number("noise_rel", 0, 0, 1);
+      p.bias_abs = c.Number("bias_abs", 0, 0, 100);
+      p.bias_rel = c.Number("bias_rel", 0, 0, 0.9);
       p.resolution = c.Number("resolution", 0, 0, 100);
       p.dropout = c.Number("dropout", 0, 0, 1);
       p.intensity = c.Choice("output", 0, {"distance", "distance intensity"}) == 1;
@@ -64,7 +66,11 @@ class Lidar {
   static int StateSize(const Params&) { return 1; }
   static int SensorSize(const Params& p) { return p.channels * p.samples * (p.intensity ? 2 : 1); }
 
-  Lidar(const Params& p, const mjModel*, int) : p_(p) {
+  Lidar(const Params& p, const mjModel* m, int instance) : p_(p) {
+    p_.seed = ElementSeed(m, mjOBJ_SENSOR, FindSensor(m, instance), p.seed);
+    p_.bias_abs *= ManufacturingError(p_.seed, 0);
+    p_.bias_rel *= ManufacturingError(p_.seed, 1);
+
     // Directions fixes dans le repère du site, colonne par colonne
     directions_.reserve(3 * static_cast<size_t>(p.samples) * p.channels);
     const bool full_turn = p.horizontal_fov > 2 * mjPI - 1e-9;
@@ -166,7 +172,8 @@ class Lidar {
 
     Random random(p_.seed, static_cast<uint64_t>(ray_index), channel);
     if (random.Uniform() < p_.dropout) return -1;
-    distance += random.Gaussian() * std::hypot(p_.noise_abs, p_.noise_rel * distance);
+    distance += p_.bias_abs + p_.bias_rel * distance +
+                random.Gaussian() * std::hypot(p_.noise_abs, p_.noise_rel * distance);
     if (p_.resolution > 0) distance = std::round(distance / p_.resolution) * p_.resolution;
     if (distance < p_.range_min || distance > reach) return -1;
     *intensity = echo;

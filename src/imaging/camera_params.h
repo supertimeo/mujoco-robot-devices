@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 
 #include <mujoco/mujoco.h>
 
@@ -39,7 +40,8 @@ struct CameraParams {
   double gamma, sharpness;
   int jpeg_quality;                    // 0 : pas de compression
   bool bgr;                            // ordre des couleurs de sortie : bleu, vert, rouge (OpenCV)
-  int seed, threads;
+  int threads;
+  uint64_t seed;
 
   static CameraParams Parse(Config& config, const mjModel* m, int instance);
 

@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "mujoco-robot-devices"
-version = "0.1.0"
+version = "0.2.0"
 description = "Capteurs et actionneurs réalistes pour MuJoCo : caméra, lidar, radar, ventouse, servomoteur, moteur pas à pas, moteur DC à codeur"
 readme = "README.md"
 license = "MIT"

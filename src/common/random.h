@@ -30,4 +30,13 @@ class Random {
   uint64_t state_;
 };
 
+// Écart de fabrication d'un appareil, dans [-1, 1] : fixe pour une graine donnée, et plus souvent petit que grand
+inline double ManufacturingError(uint64_t seed, uint64_t item) {
+  Random random(seed, ~0ull, item);
+  double value;
+  do value = random.Gaussian() / 2;
+  while (std::abs(value) > 1);
+  return value;
+}
+
 }  // namespace robot_devices

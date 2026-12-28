@@ -3,16 +3,18 @@
 // La position zéro est celle du rotor à la mise sous tension (premier pas après une réinitialisation).
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "actuators/shaft.h"
 #include "common/device.h"
+#include "common/random.h"
 
 namespace robot_devices {
 namespace {
 
 constexpr const char* kAttributes[] = {"steps_per_revolution", "microsteps",    "holding_torque", "detent_torque",
                                        "corner_speed",         "damping_ratio", "input",          "max_speed",
-                                       "acceleration"};
+                                       "acceleration",         "tolerance",     "step_error",     "seed"};
 
 class Stepper {
  public:
@@ -21,6 +23,8 @@ class Stepper {
   struct Params {
     int steps, microsteps;
     double holding_torque, detent_torque, corner_speed, damping_ratio, max_speed, acceleration;
+    double tolerance, step_error;
+    uint64_t seed;
     bool velocity_input;
 
     static Params Parse(Config& c, const mjModel* m, int instance) {
@@ -34,6 +38,9 @@ class Stepper {
       p.velocity_input = c.Choice("input", 0, {"position", "velocity"}) == 1;
       p.max_speed = c.Number("max_speed", 0, 0, 1e9);
       p.acceleration = c.Number("acceleration", 0, 0, 1e12);
+      p.tolerance = c.Number("tolerance", 0, 0, 0.9);
+      p.step_error = c.Number("step_error", 0, 0, 0.5);
+      p.seed = static_cast<uint64_t>(c.Integer("seed", 0, 0, 2147483647));
       if (p.steps % 4) c.Fail("'steps_per_revolution' must be a multiple of 4");
       if (FindActuator(m, instance) < 0) c.Fail("the plugin needs an actuator");
       return p;
@@ -44,7 +51,15 @@ class Stepper {
   static int StateSize(const Params&) { return kStateSize; }
   static int SensorSize(const Params&) { return 3; }  // impulsions commandées, réalisées, pas entiers perdus
 
-  Stepper(const Params& p, const mjModel*, int) : p_(p) {}
+  Stepper(const Params& p, const mjModel* m, int instance) : p_(p) {
+    const uint64_t seed = ElementSeed(m, mjOBJ_ACTUATOR, FindActuator(m, instance), p.seed);
+    p_.holding_torque *= 1 + p.tolerance * ManufacturingError(seed, 0);
+    p_.detent_torque *= 1 + p.tolerance * ManufacturingError(seed, 1);
+    if (p.step_error <= 0) return;
+    // Le pas 0 sert d'origine : son écart est nul par définition
+    step_errors_.resize(p.steps);
+    for (int i = 1; i < p.steps; i++) step_errors_[i] = p.step_error * ManufacturingError(seed, 1 + i);
+  }
 
   void Reset(const mjModel*, mjtNum* state) { mju_zero(state, kStateSize); }
 
@@ -84,7 +99,7 @@ class Stepper {
     const int substeps = static_cast<int>(std::clamp(timestep * std::max(field / 0.1, natural / 0.05), 4.0, 400.0));
 
     d->actuator_force[output] = shaft_.Drive(substeps, [&](double q, double v, double progress, double) {
-      const double commanded = std::round(start + (pulses_ - start) * progress) * pulse;
+      const double commanded = FieldPosition(std::round(start + (pulses_ - start) * progress)) * pulse;
       const double angle = q - origin_;
       const double phase = teeth * (commanded - angle);
       // Synchronisé, le rotor est amorti vers la vitesse du champ. Décroché (glissement bien plus rapide que son
@@ -106,6 +121,15 @@ class Stepper {
   }
 
  private:
+  // Position d'équilibre du rotor, en impulsions : chaque pas a son propre écart, qui ne se cumule pas
+  double FieldPosition(double pulses) const {
+    if (step_errors_.empty()) return pulses;
+    const double step = std::floor(pulses / p_.microsteps), blend = pulses / p_.microsteps - step;
+    const int64_t index = (static_cast<int64_t>(step) % p_.steps + p_.steps) % p_.steps;
+    const double error = (1 - blend) * step_errors_[index] + blend * step_errors_[(index + 1) % p_.steps];
+    return pulses + error * p_.microsteps;
+  }
+
   // Impulsions émises par le driver pendant le pas, avec vitesse et accélération limitées si demandé
   void Generate(double command, double pulses, double speed, double timestep) {
     const double max_speed = p_.max_speed > 0 ? p_.max_speed : 1e12;
@@ -131,6 +155,7 @@ class Stepper {
   }
 
   Params p_;
+  std::vector<double> step_errors_;  // en pas entiers
   double pulses_ = 0, speed_ = 0, mean_speed_ = 0, origin_ = 0;
   Shaft shaft_;
 };

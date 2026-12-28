@@ -22,7 +22,7 @@ Il faut Windows x64, Python 3.13 ou plus récent, MuJoCo 4.0.1 ou une version 4.
 Télécharger le wheel de la [dernière version](https://github.com/supertimeo/mujoco-robot-devices/releases/latest), puis :
 
 ```
-pip install mujoco_robot_devices-0.1.0-py3-none-win_amd64.whl
+pip install mujoco_robot_devices-0.2.0-py3-none-win_amd64.whl
 ```
 
 La DLL lit directement les structures internes de MuJoCo : le paquet refuse de se charger avec une autre version que 4.0.
@@ -76,7 +76,7 @@ devices.add_camera_effects(spec, "camera", preset="webcam")
 ```
 
 Une clé inconnue ou une valeur invalide fait échouer la compilation du modèle, avec la raison en avertissement.
-Le hasard dépend uniquement de `seed` : deux simulations identiques donnent les mêmes mesures.
+Le hasard dépend uniquement de `seed` et du nom de l'appareil : deux simulations identiques donnent les mêmes mesures.
 
 Pour ouvrir un modèle dans la fenêtre 3D de MuJoCo :
 
@@ -86,6 +86,36 @@ python -c "import mujoco_robot_devices, mujoco.viewer; mujoco.viewer.launch_from
 
 Exemples complets dans [`examples/`](examples) : `devices.py` (tous les appareils en MJCF), `mjspec_robot.py` (robot à deux
 roues), `camera.py` (l'image ci-dessus).
+
+## Écarts de fabrication et incertitudes
+
+Deux moteurs du même modèle ne tournent jamais exactement à la même vitesse, et un capteur a une erreur constante en plus
+de son bruit. Ces défauts se règlent sur chaque appareil, et valent tous 0 par défaut :
+
+| Appareil | Réglage | Effet | Ordre de grandeur réel |
+|---|---|---|---|
+| Moteur DC | `tolerance` | vitesse et couple différents de la fiche technique | jusqu'à 0.2 : [±20 % sur la vitesse à vide](https://www.pololu.com/file/0J1829/pololu-25d-metal-gearmotors.pdf) |
+| Moteur DC | `pulse_error` | impulsions du codeur irrégulières | selon le codeur |
+| Servomoteur | `tolerance` | vitesse et couple | selon le modèle |
+| Servomoteur | `angle_error` | angle atteint différent de l'angle demandé | environ 1 degré |
+| Pas à pas | `step_error` | chaque pas est un peu trop long ou trop court, sans cumul | 0.05 (±5 % d'un pas) |
+| Pas à pas | `tolerance` | couple de maintien | selon le modèle |
+| Ventouse | `tolerance` | vide maximal et débit de la pompe | selon le modèle |
+| Ventouse | `vacuum_bias`, `vacuum_noise` | erreur constante et bruit de la dépression mesurée | [±1725 Pa](https://www.st.com/resource/en/datasheet/mpxv6115v6.pdf) d'erreur constante |
+| Lidar, radar | `bias_abs`, `bias_rel` | erreur constante de distance, fixe et proportionnelle | LD19 : [±45 mm, plus 10 mm de bruit](https://botland.com.pl/img/art/inne/21991_Karta%20katalogowa.pdf) |
+
+- Chaque valeur est un **écart maximal**. L'écart réel de chaque appareil est tiré au hasard dans cette limite, plus souvent
+  petit que grand, puis ne change plus.
+- Le tirage dépend de `seed` et du **nom** de l'actionneur ou du capteur : `left` et `right` sont donc différents sans rien
+  régler de plus. Changer `seed` revient à changer d'exemplaire, pour vérifier qu'un programme marche avec d'autres moteurs.
+- Un moteur pas à pas ne tourne pas à une mauvaise vitesse : il suit exactement les impulsions reçues, ou il perd des pas.
+  Son défaut réel est la position de chaque pas.
+- Restent exacts, car aucun capteur réel ne les donne : l'étanchéité et la force de la ventouse, et la mesure du pas à pas.
+
+```python
+devices.add_dc_encoder(spec, "left", joint="left", sensor="left_encoder", tolerance=0.05)
+devices.add_dc_encoder(spec, "right", joint="right", sensor="right_encoder", tolerance=0.05)
+```
 
 ## Caméra
 
@@ -194,6 +224,7 @@ Avec `output="distance intensity"`, toutes les distances viennent d'abord, puis 
 | `range_min`, `range_max` | 0.05, 12 | portée (m) |
 | `range_dark` | 0 | portée sur une surface sombre, à 10 % de réflectivité (m) ; 0 : ignorer la couleur |
 | `noise_abs`, `noise_rel` | 0, 0 | bruit fixe (m) et proportionnel à la distance |
+| `bias_abs`, `bias_rel` | 0, 0 | erreur constante maximale, fixe (m) et proportionnelle à la distance |
 | `resolution`, `dropout` | 0, 0 | pas de mesure (m) ; proportion de mesures perdues |
 | `output` | distance | `distance` ou `distance intensity` |
 | `geom_groups` | 1 1 1 1 1 1 | groupes de géométries visibles |
@@ -216,6 +247,7 @@ Attaché à un site, comme le lidar. `output` choisit la mesure :
 | `velocity_max`, `velocity_resolution` | 5, 0.1 | vitesse maximale (repliée au-delà) et résolution (m/s) |
 | `angle_resolution` | 15 | écart à partir duquel deux cibles sont séparées (degrés) |
 | `range_noise`, `velocity_noise`, `angle_noise` | 0, 0, 0 | bruits (m, m/s, degrés) |
+| `bias_abs`, `bias_rel` | 0, 0 | erreur constante maximale de distance, fixe (m) et proportionnelle |
 | `snr_ref`, `threshold` | 40, 10 | signal de référence et seuil de détection (dB) |
 | `specular_exponent`, `max_incidence` | 2, 90 | perte de signal sur une surface inclinée ; angle au-delà duquel il n'y a plus d'écho |
 | `max_targets`, `min_velocity` | 8, 0 | nombre maximal de cibles ; vitesse minimale (m/s) pour ignorer le décor |
@@ -248,6 +280,9 @@ ou un contact partiel fait lâcher l'objet.
 | `leak` | 0.05 | fuite permanente (L/min) |
 | `orifice` | 0.003 | diamètre du passage d'air quand la lèvre est ouverte (m) |
 | `seal_distance`, `rim_rays` | 0.002, 12 | distance de contact de la lèvre (m) et points testés autour d'elle |
+| `tolerance` | 0 | écart maximal du vide et du débit de la pompe (0.1 : ±10 %) |
+| `vacuum_bias`, `vacuum_noise` | 0, 0 | dépression mesurée : erreur constante maximale et écart-type du bruit (Pa) |
+| `seed` | 0 | graine des défauts et du bruit |
 
 La force est calculée avec les forces passives de MuJoCo : elle disparaît si l'on désactive à la fois `spring` et `damper`
 dans `<option><flag/></option>`.
@@ -268,6 +303,9 @@ seulement les valeurs de la fiche technique.
 | `backlash` | 0 | jeu des engrenages (degrés). Sans frottement sur l'articulation, le servo oscille dans ce jeu |
 | `update_rate` | 50 | trames de commande par seconde ; 0 : continu |
 | `full_power_error` | 5 | écart à partir duquel le moteur est à pleine puissance (degrés) |
+| `tolerance` | 0 | écart maximal de vitesse et de couple (0.1 : ±10 %) |
+| `angle_error` | 0 | erreur maximale de l'angle atteint (degrés) : centre décalé et course mal réglée |
+| `seed` | 0 | graine des défauts |
 
 ## Moteur pas à pas
 
@@ -283,6 +321,9 @@ multiples de 4, comme un vrai. La mesure donne les impulsions commandées, les i
 | `max_speed`, `acceleration` | 0, 0 | rampe du driver (impulsions/s, impulsions/s²) ; 0 : sans limite |
 | `damping_ratio` | 0.1 | amortissement du rotor ; trop faible, il entre en résonance et perd des pas |
 | `input` | position | `position` ou `velocity` |
+| `step_error` | 0 | erreur maximale de chaque pas, en fraction de pas ; un tour complet reste exact |
+| `tolerance` | 0 | écart maximal des couples (0.1 : ±10 %) |
+| `seed` | 0 | graine des défauts |
 
 L'articulation doit avoir une `armature` réaliste (inertie du rotor, environ 5e-6 kg.m² pour un NEMA 17).
 
@@ -298,6 +339,9 @@ mesure donne les **impulsions émises pendant le pas** et leur **total**. Plusie
 | `pulses_per_revolution` | 11 | n, impulsions par tour du codeur |
 | `encoder_ratio` | 1 | tours du codeur par tour de sortie : la réduction, si le codeur est sur l'arbre moteur |
 | `channels` | 2 | 2 : impulsions signées selon le sens ; 1 : le sens est inconnu |
+| `tolerance` | 0 | écart maximal de vitesse et de couple (0.05 : ±5 %) |
+| `pulse_error` | 0 | irrégularité maximale des impulsions, en fraction d'intervalle (0 à 0.45) ; aucune n'est perdue |
+| `seed` | 0 | graine des défauts |
 
 ## Compiler
 

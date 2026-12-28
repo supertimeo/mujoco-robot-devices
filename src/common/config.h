@@ -1,6 +1,7 @@
 // Lecture et validation des attributs <config> d'une instance de plugin
 #pragma once
 
+#include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -41,6 +42,10 @@ class Config {
 // Recherche des éléments du modèle rattachés à une instance (-1 si absent)
 int FindSensor(const mjModel* m, int instance);
 int FindActuator(const mjModel* m, int instance);
+
+// Graine propre à un élément du modèle, tirée de la graine choisie et de son nom (de son numéro s'il n'en a pas) :
+// deux appareils identiques n'ont ni le même bruit ni les mêmes défauts
+uint64_t ElementSeed(const mjModel* m, mjtObj type, int id, uint64_t seed);
 
 // Corps à ignorer par les rayons d'un site : le corps porteur, sauf si le site est fixé au monde
 inline int ExcludedBody(const mjModel* m, int site) { return m->site_bodyid[site] > 0 ? m->site_bodyid[site] : -1; }

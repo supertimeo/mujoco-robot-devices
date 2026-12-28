@@ -4,12 +4,14 @@
 
 #include "actuators/shaft.h"
 #include "common/device.h"
+#include "common/random.h"
 
 namespace robot_devices {
 namespace {
 
 constexpr const char* kAttributes[] = {"stall_torque", "time_60deg", "unit",       "range",       "pulse_range",
-                                       "deadband",     "resolution", "backlash",   "update_rate", "full_power_error"};
+                                       "deadband",     "resolution", "backlash",   "update_rate", "full_power_error",
+                                       "tolerance",    "angle_error", "seed"};
 constexpr double kDeg = mjPI / 180;
 
 class Servo {
@@ -19,7 +21,8 @@ class Servo {
   struct Params {
     enum Unit { kRadian, kDegree, kPulse } unit;
     double stall_torque, no_load_speed, range[2], pulse_range[2];
-    double deadband, resolution, backlash, update_rate, full_power_error;
+    double deadband, resolution, backlash, update_rate, full_power_error, tolerance, angle_error;
+    uint64_t seed;
 
     static Params Parse(Config& c, const mjModel* m, int instance) {
       Params p;
@@ -37,6 +40,9 @@ class Servo {
       p.backlash = c.Number("backlash", 0, 0, 360) * kDeg;
       p.update_rate = c.Number("update_rate", 50, 0, 1e6);
       p.full_power_error = c.Number("full_power_error", 5, 1e-3, 360) * kDeg;
+      p.tolerance = c.Number("tolerance", 0, 0, 0.9);
+      p.angle_error = c.Number("angle_error", 0, 0, 90) * kDeg;
+      p.seed = static_cast<uint64_t>(c.Integer("seed", 0, 0, 2147483647));
       if (p.range[1] <= p.range[0]) c.Fail("'range' must be increasing");
       if (p.pulse_range[1] <= p.pulse_range[0]) c.Fail("'pulse_range' must be increasing");
       if (FindActuator(m, instance) < 0) c.Fail("the plugin needs an actuator");
@@ -48,7 +54,13 @@ class Servo {
   static int StateSize(const Params&) { return 3 + Shaft::kStateSize; }
   static int SensorSize(const Params&) { return 0; }
 
-  Servo(const Params& p, const mjModel*, int) : p_(p) {}
+  Servo(const Params& p, const mjModel* m, int instance) : p_(p) {
+    const uint64_t seed = ElementSeed(m, mjOBJ_ACTUATOR, FindActuator(m, instance), p.seed);
+    p_.no_load_speed *= 1 + p.tolerance * ManufacturingError(seed, 0);
+    p_.stall_torque *= 1 + p.tolerance * ManufacturingError(seed, 1);
+    center_error_ = p.angle_error / 2 * ManufacturingError(seed, 2);
+    travel_error_ = p.angle_error / 2 * ManufacturingError(seed, 3);
+  }
 
   void Reset(const mjModel*, mjtNum* state) {
     mju_zero(state, 3 + Shaft::kStateSize);
@@ -101,10 +113,14 @@ class Servo {
       command = p_.range[0] + ratio * (p_.range[1] - p_.range[0]);
     }
     if (p_.resolution > 0) command = std::round(command / p_.resolution) * p_.resolution;
-    return std::clamp(command, p_.range[0], p_.range[1]);
+    command = std::clamp(command, p_.range[0], p_.range[1]);
+    // Le servo mesure mal son propre angle : centre décalé et course un peu trop longue ou trop courte
+    const double middle = (p_.range[0] + p_.range[1]) / 2, half = (p_.range[1] - p_.range[0]) / 2;
+    return command + center_error_ + travel_error_ * (command - middle) / half;
   }
 
   Params p_;
+  double center_error_ = 0, travel_error_ = 0;
   double target_ = 0, frame_ = -1, gap_ = 0;
   Shaft shaft_;
 };

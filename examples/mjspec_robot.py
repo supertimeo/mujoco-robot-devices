@@ -1,4 +1,7 @@
-"""Petit robot à deux roues construit avec MjSpec : moteurs à codeur, lidar et télémètre à ultrasons"""
+"""Petit robot à deux roues construit avec MjSpec : moteurs à codeur, lidar et télémètre à ultrasons
+
+Les deux moteurs reçoivent la même commande mais diffèrent un peu, comme des vrais : le robot dévie.
+"""
 
 import math
 
@@ -25,12 +28,13 @@ for side, y in (("left", 0.09), ("right", -0.09)):
     wheel.add_joint(name=side, axis=[0, 1, 0], armature=1e-3)
     wheel.add_geom(type=mujoco.mjtGeom.mjGEOM_ELLIPSOID, size=[0.04, 0.012, 0.04], mass=0.05)
     devices.add_dc_encoder(
-        spec, side, side, sensor=f"{side}_encoder", stall_torque=0.5, no_load_rpm=200, pulses_per_revolution=360
-    )
-devices.add_lidar(spec, "lidar", "top", samples=360, rate=10, range_max=8, noise_abs=0.01)
+        spec, side, side, sensor=f"{side}_encoder", stall_torque=0.5, no_load_rpm=200, pulses_per_revolution=360,
+        tolerance=0.05,
+    )  # fmt: skip
+devices.add_lidar(spec, "lidar", "top", samples=360, rate=10, range_max=8, noise_abs=0.01, bias_abs=0.045)
 devices.add_radar(
     spec, "ultrasonic", "front", output="nearest", fov=(30, 30), rays=(21, 21),
-    range_min=0.02, range_max=4, range_resolution=0.003, max_incidence=25, rate=16,
+    range_min=0.02, range_max=4, range_resolution=0.003, max_incidence=25, rate=16, bias_rel=0.01,
 )  # fmt: skip
 
 model = spec.compile()
@@ -42,5 +46,5 @@ for _ in range(4):
     travelled = (left + right) / 2 / 360 * 2 * math.pi * 0.04
     print(
         f"t = {data.time:.1f} s | codeurs {left:.0f} et {right:.0f} -> {travelled:.3f} m estimés, "
-        f"{data.body('base').xpos[0]:.3f} m réels | ultrasons {data.sensor('ultrasonic').data[0]:.3f} m"
+        f"{data.body('base').xpos[0]:.3f} m réels, déviation {1000 * data.body('base').xpos[1]:.0f} mm | ultrasons {data.sensor('ultrasonic').data[0]:.3f} m"
     )

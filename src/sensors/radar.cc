@@ -16,7 +16,7 @@ namespace {
 
 constexpr const char* kAttributes[] = {
     "output", "fov", "rays", "rate", "range_min", "range_max", "range_resolution", "velocity_max",
-    "velocity_resolution", "angle_resolution", "range_noise", "velocity_noise", "angle_noise", "snr_ref",
+    "velocity_resolution", "angle_resolution", "range_noise", "velocity_noise", "angle_noise", "bias_abs", "bias_rel", "snr_ref",
     "specular_exponent", "max_incidence", "threshold", "max_targets", "min_velocity", "geom_groups", "seed"};
 
 constexpr double kDeg = mjPI / 180;
@@ -31,7 +31,7 @@ class Radar {
     double fov[2];
     int rays[2];
     double rate, range_min, range_max, range_resolution, velocity_max, velocity_resolution, angle_resolution;
-    double range_noise, velocity_noise, angle_noise;
+    double range_noise, velocity_noise, angle_noise, bias_abs, bias_rel;
     double snr_ref, specular_exponent, min_cosine, threshold, min_velocity;
     int max_targets;
     mjtByte groups[mjNGROUP];
@@ -61,6 +61,8 @@ class Radar {
       p.range_noise = c.Number("range_noise", 0, 0, 100);
       p.velocity_noise = c.Number("velocity_noise", 0, 0, 100);
       p.angle_noise = c.Number("angle_noise", 0, 0, 90) * kDeg;
+      p.bias_abs = c.Number("bias_abs", 0, 0, 100);
+      p.bias_rel = c.Number("bias_rel", 0, 0, 0.9);
       p.snr_ref = c.Number("snr_ref", 40, -100, 200);
       p.specular_exponent = c.Number("specular_exponent", 2, 0, 1000);
       p.min_cosine = std::cos(c.Number("max_incidence", 90, 0, 90) * kDeg);
@@ -87,7 +89,11 @@ class Radar {
     return 1 + kTargetSize * p.max_targets;
   }
 
-  Radar(const Params& p, const mjModel*, int) : p_(p) {
+  Radar(const Params& p, const mjModel* m, int instance) : p_(p) {
+    p_.seed = ElementSeed(m, mjOBJ_SENSOR, FindSensor(m, instance), p.seed);
+    p_.bias_abs *= ManufacturingError(p_.seed, 0);
+    p_.bias_rel *= ManufacturingError(p_.seed, 1);
+
     // Grille de directions dans le faisceau elliptique, pondérée par le gain d'antenne aller-retour
     const double step_h = p.fov[0] / p.rays[0], step_v = p.fov[1] / p.rays[1];
     for (int v = 0; v < p.rays[1]; v++) {
@@ -164,7 +170,8 @@ class Radar {
 
       // Équation radar : surface éclairée (r² dΩ) sur 1/r⁴ ; snr_ref vaut pour 1 m² de face à 1 m
       const mjtNum* direction = &directions_[3 * i];
-      echoes_.push_back({range, std::atan2(direction[1], direction[0]), std::asin(direction[2]),
+      const double measured = std::max(0.0, range * (1 + p_.bias_rel) + p_.bias_abs);
+      echoes_.push_back({measured, std::atan2(direction[1], direction[0]), std::asin(direction[2]),
                          mju_dot3(relative, ray),
                          reference * weights_[i] * std::pow(cosine, p_.specular_exponent) / (range * range)});
     }

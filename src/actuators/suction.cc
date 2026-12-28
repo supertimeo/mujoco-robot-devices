@@ -7,12 +7,14 @@
 #include <vector>
 
 #include "common/device.h"
+#include "common/random.h"
 
 namespace robot_devices {
 namespace {
 
 constexpr const char* kAttributes[] = {"diameter",    "max_vacuum", "flow",          "volume",
-                                       "leak",        "orifice",    "seal_distance", "rim_rays"};
+                                       "leak",        "orifice",    "seal_distance", "rim_rays",
+                                       "tolerance",   "vacuum_bias", "vacuum_noise", "seed"};
 
 constexpr double kAtmosphere = 101325;  // Pa
 constexpr double kAirDensity = 1.204;   // kg/m³
@@ -23,7 +25,9 @@ class Suction {
 
   struct Params {
     double area, radius, max_vacuum, flow, volume, leak, orifice, seal_distance;
+    double tolerance, vacuum_bias, vacuum_noise;
     int rim_rays;
+    uint64_t seed;
 
     static Params Parse(Config& c, const mjModel* m, int instance) {
       constexpr double kLitersPerMinute = 1e-3 / 60;
@@ -39,6 +43,10 @@ class Suction {
       p.orifice = mjPI * orifice * orifice / 4;
       p.seal_distance = c.Number("seal_distance", 0.002, 1e-6, 1);
       p.rim_rays = c.Integer("rim_rays", 12, 3, 360);
+      p.tolerance = c.Number("tolerance", 0, 0, 0.9);
+      p.vacuum_bias = c.Number("vacuum_bias", 0, 0, kAtmosphere);
+      p.vacuum_noise = c.Number("vacuum_noise", 0, 0, kAtmosphere);
+      p.seed = static_cast<uint64_t>(c.Integer("seed", 0, 0, 2147483647));
 
       const int actuator = FindActuator(m, instance);
       if (actuator < 0 || m->actuator_trntype[actuator] != mjTRN_SITE)
@@ -50,7 +58,12 @@ class Suction {
   static int StateSize(const Params&) { return 1; }   // dépression (Pa)
   static int SensorSize(const Params&) { return 3; }  // dépression (Pa), étanchéité [0, 1], force (N)
 
-  Suction(const Params& p, const mjModel*, int) : p_(p) {}
+  Suction(const Params& p, const mjModel* m, int instance) : p_(p) {
+    p_.seed = ElementSeed(m, mjOBJ_ACTUATOR, FindActuator(m, instance), p.seed);
+    p_.max_vacuum = std::min(kAtmosphere, p.max_vacuum * (1 + p.tolerance * ManufacturingError(p_.seed, 0)));
+    p_.flow *= 1 + p.tolerance * ManufacturingError(p_.seed, 1);
+    p_.vacuum_bias *= ManufacturingError(p_.seed, 2);
+  }
 
   void Reset(const mjModel*, mjtNum* state) { state[0] = seal_ = force_ = 0; }
 
@@ -65,7 +78,9 @@ class Suction {
       const int sensor = FindSensor(m, instance);
       if (sensor < 0) return;
       mjtNum* output = d->sensordata + m->sensor_adr[sensor];
-      output[0] = State(m, d, instance)[0];
+      // Seule la dépression est une vraie mesure ; l'étanchéité et la force sont les valeurs exactes
+      Random random(p_.seed, static_cast<uint64_t>(SampleIndex(d->time, 0, m->opt.timestep)), 0);
+      output[0] = State(m, d, instance)[0] + p_.vacuum_bias + p_.vacuum_noise * random.Gaussian();
       output[1] = seal_;
       output[2] = force_;
     }

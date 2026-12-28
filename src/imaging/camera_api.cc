@@ -93,8 +93,9 @@ ROBOT_DEVICES_API Pipeline* rd_camera_create(const mjModel* m, int camera, int w
   if (instance < 0) return fail("this camera has no robot_devices.camera plugin");
   if (width < 16 || height < 16) return fail("the image must be at least 16x16 pixels");
   robot_devices::Config config(m, instance, robot_devices::kCameraPlugin);
-  const auto params = robot_devices::CameraParams::Parse(config, m, instance);
+  auto params = robot_devices::CameraParams::Parse(config, m, instance);
   if (!config.ok()) return fail("invalid robot_devices.camera configuration");
+  params.seed = robot_devices::ElementSeed(m, mjOBJ_CAMERA, camera, params.seed);
   auto pipeline = std::make_unique<Pipeline>(params, camera, width, height, frustum_bottom, frustum_top, frustum_near);
   if (pipeline->warp && !pipeline->warp->valid()) {
     return fail("the distortion coefficients cannot be inverted over the whole image");

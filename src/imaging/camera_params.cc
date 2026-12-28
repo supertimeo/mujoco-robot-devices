@@ -50,7 +50,7 @@ CameraParams CameraParams::Parse(Config& config, const mjModel* m, int instance)
   p.sharpness = config.Number("sharpness", pick(0, 0.4), 0, 10);
   p.jpeg_quality = config.Integer("jpeg_quality", 0, 0, 100);
   p.bgr = config.Choice("channel_order", 0, {"rgb", "bgr"}) == 1;
-  p.seed = config.Integer("seed", 0, 0, 2147483647);
+  p.seed = static_cast<uint64_t>(config.Integer("seed", 0, 0, 2147483647));
   p.threads = config.Integer("threads", 0, 0, 256);
 
   if (p.read_noise > 0 && p.full_well == 0) config.Fail("read_noise requires full_well");
