@@ -34,7 +34,7 @@ add_library(robot_devices SHARED ${DEVICE_SOURCES})
 target_include_directories(robot_devices PRIVATE src)
 target_include_directories(robot_devices SYSTEM PRIVATE ${MUJOCO_INCLUDE_DIR})
 target_link_libraries(robot_devices PRIVATE ${MUJOCO_IMPORT_LIB})
-target_compile_options(robot_devices PRIVATE /MP /W4 /utf-8 /arch:AVX2 /fp:fast /permissive-)
+target_compile_options(robot_devices PRIVATE /MP /W4 /utf-8 /arch:AVX2 /fp:fast /permissive- /wd4324)
 # Runtime C++ statique : aucun redistribuable à installer
 set_property(TARGET robot_devices PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
