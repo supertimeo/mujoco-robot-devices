@@ -1,0 +1,28 @@
+[build-system]
+requires = ["scikit-build-core>=0.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "mujoco-robot-devices"
+version = "0.1.0"
+description = "Capteurs et actionneurs réalistes pour MuJoCo : caméra, lidar, radar, ventouse, servomoteur, moteur pas à pas, moteur DC à codeur"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+# La DLL est compilée pour cette version : la structure mjModel change d'une version à l'autre
+dependencies = ["mujoco>=4.0.1,<4.1", "numpy"]
+
+[project.urls]
+Repository = "https://github.com/supertimeo/mujoco-robot-devices"
+
+[dependency-groups]
+dev = ["pytest>=9", "opencv-python>=5.1"]
+
+[tool.scikit-build]
+wheel.py-api = "py3"
+wheel.packages = ["python/mujoco_robot_devices"]
+sdist.exclude = [".github", "docs/images"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
