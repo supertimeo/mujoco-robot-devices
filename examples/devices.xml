@@ -1,0 +1,90 @@
+<!-- Un banc d'essai avec les six appareils physiques. À lancer avec examples/devices.py -->
+<mujoco model="devices">
+  <option timestep="0.002"/>
+
+  <extension>
+    <plugin plugin="robot_devices.lidar"/>
+    <plugin plugin="robot_devices.radar"/>
+    <!-- Un actionneur et son capteur partagent la même instance -->
+    <plugin plugin="robot_devices.suction">
+      <instance name="pump">
+        <config key="diameter" value="0.03"/>
+        <config key="max_vacuum" value="60000"/>
+        <config key="flow" value="5"/>
+      </instance>
+    </plugin>
+    <plugin plugin="robot_devices.servo"/>
+    <plugin plugin="robot_devices.stepper">
+      <instance name="stepper">
+        <config key="microsteps" value="16"/>
+        <config key="holding_torque" value="0.4"/>
+        <config key="max_speed" value="6400"/>
+        <config key="acceleration" value="32000"/>
+      </instance>
+    </plugin>
+    <plugin plugin="robot_devices.dc_encoder">
+      <instance name="wheel">
+        <config key="stall_torque" value="0.5"/>
+        <config key="no_load_rpm" value="300"/>
+        <config key="pulses_per_revolution" value="11"/>
+        <config key="encoder_ratio" value="30"/>
+      </instance>
+    </plugin>
+  </extension>
+
+  <worldbody>
+    <light pos="0 0 3"/>
+    <geom type="plane" size="3 3 0.1" rgba="0.8 0.8 0.8 1"/>
+    <geom type="box" pos="1.5 0 0.5" size="0.05 1 0.5" rgba="0.3 0.5 0.8 1"/>
+    <site name="sensors" pos="0 0 0.3"/>
+
+    <body name="arm" pos="0 1 0.2">
+      <joint name="arm" type="slide" axis="0 0 1" damping="50"/>
+      <geom type="cylinder" size="0.015 0.02" mass="0.2"/>
+      <!-- Site au centre de la lèvre, axe Z vers l'objet -->
+      <site name="cup" pos="0 0 -0.02" quat="0 1 0 0"/>
+    </body>
+    <body name="box" pos="0 1 0.0301"><freejoint/><geom type="box" size="0.04 0.04 0.03" mass="0.5"/></body>
+
+    <body pos="0 -0.5 0.3"><joint name="servo" axis="0 1 0" armature="1e-5"/>
+      <geom type="capsule" fromto="0 0 0 0.08 0 0" size="0.006" mass="0.02"/></body>
+    <body pos="0 -1 0.3"><joint name="stepper" axis="0 0 1" armature="5.4e-6" frictionloss="0.002"/>
+      <geom type="cylinder" size="0.03 0.005" mass="0.05"/></body>
+    <body pos="0 -1.5 0.3"><joint name="wheel" axis="0 1 0" armature="1e-4"/>
+      <geom type="cylinder" size="0.03 0.01" euler="90 0 0" mass="0.1"/></body>
+  </worldbody>
+
+  <actuator>
+    <position name="arm" joint="arm" kp="2000" ctrlrange="-0.2 0.2" forcerange="-20 20"/>
+    <plugin name="pump" instance="pump" site="cup" ctrlrange="-1 1"/>
+    <plugin name="servo" plugin="robot_devices.servo" joint="servo">
+      <config key="unit" value="deg"/>
+      <config key="stall_torque" value="0.18"/>
+      <config key="time_60deg" value="0.12"/>
+    </plugin>
+    <plugin name="stepper" instance="stepper" joint="stepper"/>
+    <plugin name="wheel" instance="wheel" joint="wheel"/>
+  </actuator>
+
+  <sensor>
+    <plugin name="lidar" plugin="robot_devices.lidar" objtype="site" objname="sensors">
+      <config key="samples" value="360"/>
+      <config key="rate" value="10"/>
+      <config key="noise_abs" value="0.01"/>
+    </plugin>
+    <!-- Télémètre à ultrasons HC-SR04 -->
+    <plugin name="ultrasonic" plugin="robot_devices.radar" objtype="site" objname="sensors">
+      <config key="output" value="nearest"/>
+      <config key="fov" value="30 30"/>
+      <config key="rays" value="21 21"/>
+      <config key="range_min" value="0.02"/>
+      <config key="range_max" value="4"/>
+      <config key="range_resolution" value="0.003"/>
+      <config key="max_incidence" value="25"/>
+      <config key="rate" value="16"/>
+    </plugin>
+    <plugin name="vacuum" instance="pump"/>
+    <plugin name="steps" instance="stepper"/>
+    <plugin name="encoder" instance="wheel"/>
+  </sensor>
+</mujoco>
