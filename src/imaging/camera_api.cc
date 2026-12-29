@@ -10,8 +10,6 @@
 #include "imaging/jpeg.h"
 #include "imaging/lens.h"
 
-#define ROBOT_DEVICES_API extern "C" __declspec(dllexport)
-
 namespace robot_devices {
 namespace {
 

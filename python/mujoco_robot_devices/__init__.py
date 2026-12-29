@@ -21,6 +21,7 @@ if sys.platform != "win32" or not ctypes.windll.kernel32.IsProcessorFeaturePrese
 
 mujoco.mj_loadPluginLibrary(str(LIBRARY_PATH))
 
+from mujoco_robot_devices.interrupts import Pulse, attach_interrupt, detach_interrupt  # noqa: E402
 from mujoco_robot_devices.spec import (  # noqa: E402  (les plugins doivent être chargés avant)
     add_camera_effects,
     add_dc_encoder,
@@ -33,6 +34,7 @@ from mujoco_robot_devices.spec import (  # noqa: E402  (les plugins doivent êtr
 
 __all__ = [
     "LIBRARY_PATH",
+    "Pulse",
     "add_camera_effects",
     "add_dc_encoder",
     "add_lidar",
@@ -40,4 +42,6 @@ __all__ = [
     "add_servo",
     "add_stepper",
     "add_suction_cup",
+    "attach_interrupt",
+    "detach_interrupt",
 ]

@@ -16,6 +16,9 @@
 
 #include "common/config.h"
 
+// Fonction exportée par la DLL, appelée depuis Python avec ctypes
+#define ROBOT_DEVICES_API extern "C" __declspec(dllexport)
+
 namespace robot_devices {
 
 template <class Device>

@@ -13,7 +13,7 @@ dans le MJCF ou avec `MjSpec`.
 | [Ventouse et pompe](#ventouse-et-pompe) | `robot_devices.suction` | puissance de la pompe ; dépression, étanchéité, force |
 | [Servomoteur](#servomoteur) | `robot_devices.servo` | angle cible |
 | [Moteur pas à pas](#moteur-pas-à-pas) | `robot_devices.stepper` | nombre de pas ; pas réalisés et perdus |
-| [Moteur DC à codeur](#moteur-dc-à-codeur) | `robot_devices.dc_encoder` | tension ; impulsions du codeur |
+| [Moteur DC à codeur](#moteur-dc-à-codeur) | `robot_devices.dc_encoder` | tension ; impulsions du codeur, avec [interruptions](#interruptions) |
 
 ## Installation
 
@@ -22,7 +22,7 @@ Il faut Windows x64, Python 3.13 ou plus récent, MuJoCo 4.0.1 ou une version 4.
 Télécharger le wheel de la [dernière version](https://github.com/supertimeo/mujoco-robot-devices/releases/latest), puis :
 
 ```
-pip install mujoco_robot_devices-0.2.0-py3-none-win_amd64.whl
+pip install mujoco_robot_devices-0.3.0-py3-none-win_amd64.whl
 ```
 
 La DLL lit directement les structures internes de MuJoCo : le paquet refuse de se charger avec une autre version que 4.0.
@@ -85,7 +85,7 @@ python -c "import mujoco_robot_devices, mujoco.viewer; mujoco.viewer.launch_from
 ```
 
 Exemples complets dans [`examples/`](examples) : `devices.py` (tous les appareils en MJCF), `mjspec_robot.py` (robot à deux
-roues), `camera.py` (l'image ci-dessus).
+roues), `interrupt.py` (code exécuté à chaque impulsion du codeur), `camera.py` (l'image ci-dessus).
 
 ## Écarts de fabrication et incertitudes
 
@@ -342,6 +342,37 @@ mesure donne les **impulsions émises pendant le pas** et leur **total**. Plusie
 | `tolerance` | 0 | écart maximal de vitesse et de couple (0.05 : ±5 %) |
 | `pulse_error` | 0 | irrégularité maximale des impulsions, en fraction d'intervalle (0 à 0.45) ; aucune n'est perdue |
 | `seed` | 0 | graine des défauts |
+
+### Interruptions
+
+Une fonction Python peut être exécutée à chaque impulsion, comme avec `attachInterrupt` sur un Arduino :
+
+```python
+count = 0
+
+def on_pulse(pulse):
+    global count
+    count += pulse.direction
+
+devices.attach_interrupt(data, "left", on_pulse)  # "left" : nom de l'actionneur
+mujoco.mj_step(model, data, 1000)                 # on_pulse s'exécute pendant cet appel
+devices.detach_interrupt(data, "left")
+```
+
+`pulse.direction` vaut 1 ou -1 (toujours 1 avec `channels=1`). `pulse.time` est l'instant de l'impulsion en secondes,
+calculé à l'intérieur du pas : l'écart entre deux impulsions donne la vitesse, même s'il y en a plusieurs par pas.
+
+Ce n'est pas une interruption du processeur : la simulation s'arrête, appelle la fonction, puis reprend.
+
+- La fonction ne s'exécute que **pendant `mj_step`** : elle n'interrompt pas le reste du programme.
+- Elle doit être courte, car la simulation l'attend. Elle peut lire `data` et écrire dans `data.ctrl`, mais ne doit ni faire
+  avancer ni réinitialiser la simulation.
+- Une impulsion est signalée un à deux pas de simulation après son passage (2 à 4 ms avec un pas de 2 ms).
+- Dans un même pas, les moteurs sont traités l'un après l'autre : seul `pulse.time` donne l'ordre exact entre deux moteurs.
+- Il y a un appel par impulsion, comme le mode `RISING`. Pour compter aussi les fronts descendants (`CHANGE`), doubler
+  `pulses_per_revolution`.
+- Une erreur dans la fonction est affichée, mais n'arrête pas la simulation.
+- L'interruption est liée à `data` : elle reste après `mj_resetData`, mais il faut la rattacher à un nouveau `MjData`.
 
 ## Compiler
 
